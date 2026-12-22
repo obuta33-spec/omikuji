@@ -103,6 +103,7 @@
   <div id="result" class="result">
     <div>今日の運勢は…</div>
     <div id="fortune" class="fortune"></div>
+    <button id="voiceBtn" type="button" style="font-size:1rem;padding:10px 24px;margin:8px 0;">🔊 声で聞く</button>
     <p id="fortuneMsg" class="msg"></p>
     <p id="lucky" class="lucky"></p>
   </div>
@@ -185,11 +186,35 @@
     try { localStorage.setItem(KEY, JSON.stringify({ date: todayStr(), count: n })); } catch (e) {}
   }
 
+
+  // 音の準備：iPhoneではボタンを押した瞬間に音を解錠しておく必要がある
+  var audioCtx = null;
+  function getAudioCtx() {
+    if (!audioCtx) {
+      var Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return null;
+      audioCtx = new Ctx();
+    }
+    if (audioCtx.state === "suspended") audioCtx.resume();
+    return audioCtx;
+  }
+  function primeAudio() {
+    try {
+      var ctx = getAudioCtx();
+      if (!ctx) return;
+      var buf = ctx.createBuffer(1, 1, 22050);
+      var src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.connect(ctx.destination);
+      src.start(0);
+    } catch (e) { /* 音が出ない環境でもおみくじは引けます */ }
+  }
+
   // ジャラジャラ音（Web Audioで作る小さな打音の連続）
   function jarajara() {
     try {
-      var Ctx = window.AudioContext || window.webkitAudioContext;
-      var ctx = new Ctx();
+      var ctx = getAudioCtx();
+      if (!ctx) return;
       var t = ctx.currentTime;
       for (var i = 0; i < 14; i++) {
         var osc = ctx.createOscillator();
@@ -201,7 +226,6 @@
         osc.connect(gain); gain.connect(ctx.destination);
         osc.start(t + i * 0.09); osc.stop(t + i * 0.09 + 0.07);
       }
-      setTimeout(function(){ ctx.close(); }, 1600);
     } catch (e) { /* 音が出ない環境でもおみくじは引けます */ }
   }
 
@@ -209,8 +233,8 @@
   // 凶のときの「ブブー」というがっかり音
   function bubu() {
     try {
-      var Ctx = window.AudioContext || window.webkitAudioContext;
-      var ctx = new Ctx();
+      var ctx = getAudioCtx();
+      if (!ctx) return;
       var t0 = ctx.currentTime;
       [0, 0.32].forEach(function (off) {
         var osc = ctx.createOscillator();
@@ -223,14 +247,13 @@
         osc.connect(gain); gain.connect(ctx.destination);
         osc.start(t0 + off); osc.stop(t0 + off + 0.3);
       });
-      setTimeout(function(){ ctx.close(); }, 1200);
     } catch (e) { /* 音が出ない環境でもおみくじは引けます */ }
   }
 
   function fanfare() {
     try {
-      var Ctx = window.AudioContext || window.webkitAudioContext;
-      var ctx = new Ctx();
+      var ctx = getAudioCtx();
+      if (!ctx) return;
       var t0 = ctx.currentTime;
       var notes = [523.25, 523.25, 523.25, 659.25, 783.99, 659.25, 783.99, 1046.5];
       var times = [0, 0.14, 0.28, 0.42, 0.62, 0.82, 1.02, 1.22];
@@ -246,8 +269,21 @@
         osc.connect(gain); gain.connect(ctx.destination);
         osc.start(st); osc.stop(st + 0.36);
       });
-      setTimeout(function(){ ctx.close(); }, 2200);
     } catch (e) { /* 音が出ない環境でもおみくじは引けます */ }
+  }
+
+  // iPhoneのSafariは、ボタンを押した直後でないと声を止めてしまうため、
+  // 押した瞬間に声の準備をしておく
+  function primeSpeech() {
+    try {
+      if (!("speechSynthesis" in window)) return;
+      speechSynthesis.resume();
+      var u = new SpeechSynthesisUtterance("あ");
+      u.lang = "ja-JP";
+      u.volume = 0;
+      speechSynthesis.resume();
+      speechSynthesis.speak(u);
+    } catch (e) { /* 声が出ない環境でもおみくじは引けます */ }
   }
 
   function speakName(name) {
@@ -269,6 +305,11 @@
 
 
   var btn = document.getElementById("drawBtn");
+  var lastFortuneName = "";
+  document.getElementById("voiceBtn").addEventListener("click", function () {
+    primeAudio();
+    if (lastFortuneName) speakName(lastFortuneName);
+  });
   var paper = document.getElementById("paper");
   var tube = document.getElementById("tube");
   var boar = document.getElementById("boar");
@@ -364,6 +405,8 @@
 
   btn.addEventListener("click", function () {
     if (loadCount() >= MAX_PER_DAY) { refresh(); return; }
+    primeAudio();
+    primeSpeech();
     var f = FORTUNES[Math.floor(Math.random() * FORTUNES.length)];
     btn.disabled = true;
     resultEl.style.display = "none";
@@ -409,6 +452,7 @@
         "今日の小さな一歩：" + step;
       resultEl.style.display = "block";
       speech.textContent = isToku ? "特大の大吉だよ！すごい！" : "「" + f.name + "」だよ！";
+      lastFortuneName = e.name;
       speakName(e.name);
       saveCount(loadCount() + 1);
       recordHistory(e.name);
